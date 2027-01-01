@@ -6,8 +6,8 @@ import matchlens_core as mc
 # sport: (icon, {event: regex})
 SPORTS = {
  "Cricket": ("🏏", {}),
- "Football": ("⚽", {"Goal": r"\bgoa+l\b(?![ -]?(kick|keeper|line|post|sav|mouth|scoring (chance|opportunity)))|back of the net", "Assist": r"\bassist", "Yellow card": r"yellow card|booked", "Red card": r"red card|sent off", "Substitution": r"substitut|coming on for", "Penalty": r"\bpenalty\b(?! area| box)", "Shot or save": r"\bshot\b|great save|what a save"}),
- "Basketball": ("🏀", {"Three-pointer": r"for three|three[- ]pointer|from downtown", "Dunk": r"\bdunk|slams? it", "Rebound": r"rebound", "Assist": r"\bassist", "Foul": r"\bfoul", "Timeout": r"time ?out", "Block": r"\bblock(ed)?\b"}),
+ "Football": ("⚽", {"Goal": r"\bgoa+l\b(?![ -]?(kick|keeper|line|post|sav|mouth|scoring (chance|opportunity)))|back of the net", "Assist": r"\bassist", "Yellow card": r"yellow card|\bbooked\b(?! (?:their|a|his|her) (?:place|spot|ticket))", "Red card": r"red card|sent off", "Substitution": r"substitut|coming on for", "Penalty": r"\bpenalty\b(?! area| box)", "Shot or save": r"\bshot\b|great save|what a save"}),
+ "Basketball": ("🏀", {"Three-pointer": r"for three(?! (?:minutes|seconds|years|games|weeks|months|days|hours|seasons))|three[- ]pointer|from downtown", "Dunk": r"\bdunk|slams? it", "Rebound": r"rebound", "Assist": r"\bassist", "Foul": r"\bfoul", "Timeout": r"time ?out", "Block": r"\bblock(ed)?\b"}),
  "Tennis": ("🎾", {"Ace": r"\bace\b", "Double fault": r"double fault", "Break point": r"break point", "Set point": r"set point", "Match point": r"match point|championship point", "Game or set won": r"game,? set|takes the set|holds serve|breaks serve"}),
  "Badminton": ("🏸", {"Smash": r"\bsmash", "Net winner": r"net (shot|kill)", "Service fault": r"service fault", "Game point": r"game point", "Match point": r"match point"}),
  "Volleyball": ("🏐", {"Ace": r"\bace\b", "Spike": r"\bspike|kill shot", "Block": r"\bblock", "Set point": r"set point", "Match point": r"match point"}),
@@ -37,10 +37,12 @@ def find_events(sport, segments, window=6.0):
     events, last = [], {}
     for seg in segments:
         for line in re.split(r"(?<=[.!?])\s+", seg["text"]):
-            if _SKIP.search(line):
-                continue
             for name, rx in SPORTS[sport][1].items():
-                if re.search(rx, line, re.I) and seg["start"] - last.get(name, -99) > window:
+                m = re.search(rx, line, re.I)
+                # skip only when the negation is in the same clause, before the event word
+                if not m or _SKIP.search(re.split(r"[,;:!]", line[:m.start()])[-1]):
+                    continue
+                if seg["start"] - last.get(name, -99) > window:
                     last[name] = seg["start"]
                     events.append({"time": seg["start"], "event": name, "confidence": 0.75,
                                    "source": "commentary", "crowd_z": None, "commentary": line.strip()})

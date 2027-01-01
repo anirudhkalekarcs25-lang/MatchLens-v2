@@ -4,7 +4,13 @@ from contextlib import closing
 
 DB = os.environ.get("MATCHLENS_DB", os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "users.db"))
 MAX_FAILS, LOCK_SECONDS, IDLE_SECONDS = 5, 15 * 60, 30 * 60
-BAD_LOGIN = "Wrong username or password."
+BAD_LOGIN = "Wrong username or password. Five failed tries lock an account for 15 minutes."
+
+
+def can_use_ai(username):
+    """Only usernames listed in MATCHLENS_AI_USERS may spend the API key."""
+    allowed = os.environ.get("MATCHLENS_AI_USERS", "")
+    return username in {u.strip().lower() for u in allowed.split(",") if u.strip()}
 
 
 def _db():
@@ -63,7 +69,8 @@ def log_in(username, password, now=None):
             return False, BAD_LOGIN
         salt, stored, fails, locked = row
         if locked > now:
-            return False, f"Too many attempts. Try again in {int((locked - now) // 60) + 1} minutes."
+            _hash(password, salt)
+            return False, BAD_LOGIN
         if hmac.compare_digest(_hash(password, salt), stored):
             con.execute("UPDATE users SET fails=0, locked_until=0 WHERE username=?", (username,))
             return True, username

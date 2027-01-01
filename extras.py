@@ -222,7 +222,7 @@ def preview_frame(video_path: str):
     return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB) if ok else None
 
 
-def read_scoreboard(video_path: str, box, every: float = 2.0, progress_cb=None, parse=None, max_seconds: float = 150, snapshots: list | None = None, sport: str | None = None, field_boxes: dict | None = None):
+def read_scoreboard(video_path: str, box, every: float = 2.0, progress_cb=None, parse=None, max_seconds: float = 150, snapshots: list | None = None, sport: str | None = None, field_boxes: dict | None = None, status: dict | None = None):
     """OCR the cropped score graphic about once every `every` seconds."""
     import cv2
     from rapidocr import RapidOCR
@@ -233,7 +233,11 @@ def read_scoreboard(video_path: str, box, every: float = 2.0, progress_cb=None, 
     total = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 1
     step = max(int(round(fps * every)), 1)
     readings, i = [], 0
-    while time.monotonic() - started < max_seconds and cap.grab():
+    while cap.grab():
+        if time.monotonic() - started >= max_seconds:
+            if status is not None:
+                status["stopped_at"] = i / fps
+            break
         if i % step == 0:
             ok, frame = cap.retrieve()
             if ok:
@@ -545,7 +549,7 @@ def score_events(states):
     return events
 
 
-def merge_scoreboard(events, score_evs, states, lag: float = 12.0):
+def merge_scoreboard(events, score_evs, states, lag: float = 12.0, readings=None):
     """Confirm audio events with score changes, add missed ones, flag unsupported ones."""
     out = [dict(e) for e in events]
     used = set()
@@ -566,7 +570,8 @@ def merge_scoreboard(events, score_evs, states, lag: float = 12.0):
         if i in used or e["event"] not in ("Six", "Four", "Wicket"):
             continue
         covered = (any(x["time"] <= e["time"] for x in states)
-                   and any(x["time"] >= e["time"] + lag for x in states))
+                   and any(x["time"] >= e["time"] + lag and x.get("status") != "unreadable"
+                           for x in (readings or states)))
         if covered:
             e.update(source="not on scoreboard", confidence=round(max(e["confidence"] - 0.3, 0.4), 2))
     return sorted(out, key=lambda e: e["time"])

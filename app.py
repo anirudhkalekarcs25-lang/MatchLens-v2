@@ -127,12 +127,15 @@ def run_pipeline(uploaded, engine, language, whisper_model, score_box=None, spor
         else:
             segments = mc.transcribe_google(speech, language=language, progress_cb=cb)
         speech_secs, started = time.time() - started, time.time()
-        readings, snapshots = [], []
+        readings, snapshots, ocr_status = [], [], {}
+        st.session_state.pop("ocr_stopped", None)
         if score_box:
             bar.progress(0.0, text="Reading the scoreboard (the first run can take a few minutes)…")
             try:
                 readings = extras.read_scoreboard(
-                    vpath, score_box, snapshots=snapshots, sport=sport, field_boxes=field_boxes, **({} if sport == "Cricket" else {"every": max(2.0, duration / 60), "max_seconds": 240}), parse=extras.parse_scoreboard if sport == "Cricket" else lambda t: sports.parse_score(sport, t), progress_cb=lambda f: bar.progress(f, text="Reading the scoreboard…"))
+                    vpath, score_box, status=ocr_status, snapshots=snapshots, sport=sport, field_boxes=field_boxes, **({"max_seconds": 900} if sport == "Cricket" else {"every": max(2.0, duration / 60), "max_seconds": 240}), parse=extras.parse_scoreboard if sport == "Cricket" else lambda t: sports.parse_score(sport, t), progress_cb=lambda f: bar.progress(f, text="Reading the scoreboard…"))
+                if "stopped_at" in ocr_status:
+                    st.session_state["ocr_stopped"] = ocr_status["stopped_at"]
                 if not readings:
                     st.warning("No score was read. Adjust the scoreboard box so it covers the score, then analyse again.")
             except Exception as exc:  # keep the audio results if OCR fails
@@ -374,16 +377,21 @@ with sum_tab:
             st.caption(f"Time taken: speech-to-text {res['timing'][0]:.0f}s, scoreboard {res['timing'][1]:.0f}s. "
                        f"Commentary lines recognised: {len(segments)}.")
 
+            if "ocr_stopped" in st.session_state:
+                st.warning(f"The scoreboard was only read up to {mc.stamp(st.session_state['ocr_stopped'])}. "
+                           "Later moments are not checked against it.")
+
             # Everything below is recomputed instantly when sidebar filters change.
             text_events = sports.find_events(sport, segments) if sport != "Cricket" else mc.find_events(segments, min_conf=min_conf,
                                          dedupe_window=3.0 if res["engine"] == "whisper" else 7.0)
+            text_events = [e for e in text_events if e["confidence"] >= min_conf]
             peaks = mc.detect_crowd_peaks(res["db"], res["win"], sensitivity=sens) if use_crowd else []
             events = mc.fuse(text_events, peaks, segments, include_crowd_only=use_crowd and crowd_only)
             if use_crowd:
                 events = [e for e in events if e["source"] != "crowd" or e["confidence"] >= min_conf - 0.15]
             states = extras.stable_states(res["readings"])
             if res["box"] and sport == "Cricket":
-                events = extras.merge_scoreboard(events, extras.score_events(states), states)
+                events = extras.merge_scoreboard(events, extras.score_events(states), states, readings=res["readings"])
             elif res["box"]:
                 events = sports.add_goals(sport, events, states)
 
@@ -425,7 +433,7 @@ with sum_tab:
             detailed = length == "Detailed"
             summary = (extras.write_summary(events, duration, states, detailed=detailed) if sport == "Cricket"
                        else sports.summary(sport, events, duration, states, detailed, segments))
-            if os.environ.get("ANTHROPIC_API_KEY") and st.button("Write an AI narrative"):
+            if os.environ.get("ANTHROPIC_API_KEY") and auth.can_use_ai(st.session_state["user"]) and st.button("Write an AI narrative"):
                 score_text = [r.get("text", f"{r['runs']}/{r['wickets']}") for r in states][-10:]
                 text = sports.ai_summary(sport, events, segments, score_text, detailed)
                 if text:

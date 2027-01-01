@@ -30,7 +30,7 @@ _NUM = r"(?:one|two|three|four|five|six|seven|eight|nine|ten|\d+)"
 # "India 186 for 4", "one hundred and eighty for four" -> scoreboard talk, not events
 _SCORELINE = re.compile(
     r"\b\d{1,3}\s*(?:for|/|-)\s*\d{1,2}\b"
-    r"|\b(?:\w+ty|hundred)(?:[- ]\w+){0,2}\s+for\s+" + _NUM + r"\b"
+    r"|\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?:[- ]\w+){0,2}\s+for\s+" + _NUM + r"\b"
 )
 # "need six runs", "four wickets", "six overs left" -> not an event
 _NEEDS = re.compile(
@@ -73,7 +73,8 @@ RULES = [
     # ---------------- SIX ----------------
     ("Six", _r(r"\bsix\b"), 0.92),
     ("Six", _r(r"\bmaximum\b"), 0.85),
-    ("Six", _r(r"\b(?:into|in|over|onto) the (?:stands|crowd|stand|upper tier|second tier|roof|rooftop)\b"), 0.85),
+    ("Six", _r(r"\b(?:into|over|onto) the (?:stands|crowd|stand|upper tier|second tier|roof|rooftop)\b"), 0.85),
+    ("Six", _r(r"\b(?:landed|lands|gone|goes) in(?:to)? the (?:stands|crowd)\b"), 0.85),
     ("Six", _r(r"\b(?:over|clears?|cleared|clearing|sails? over|soars? over|clean over) (?:the )?(?:ropes?|boundary|fence|boundary rope|long[- ]?on|long[- ]?off|cow corner|midwicket|mid[- ]wicket)\b"), 0.82),
     ("Six", _r(r"\bout of the (?:ground|park|stadium)\b"), 0.85),
     ("Six", _r(r"\bgone (?:a )?(?:long|very long) way\b"), 0.75),
@@ -94,7 +95,7 @@ RULES = [
     ("Four", _r(r"\b(?:no need to run|didn't need to run|won't need to run)\b"), 0.7),
     # ---------------- WICKET ----------------
     ("Wicket", _r(r"\bwickets?\b"), 0.82),
-    ("Wicket", _r(r"\b(?:clean )?bowled\b"), 0.85),
+    ("Wicket", _r(r"\bclean bowled\b|\bbowled (?:him|her)\b|\b(?:he's|he is|she's|she is) bowled\b|^(?:and )?bowled\b"), 0.85),
     ("Wicket", _r(r"\bcaught\b"), 0.82),
     ("Wicket", _r(r"\b(?:lbw|leg before(?: wicket)?)\b"), 0.9),
     ("Wicket", _r(r"\bstumped\b|\bstumping\b"), 0.9),
@@ -137,6 +138,11 @@ def _split_sentences(text: str):
 def _analyse(raw: str):
     """Return {label: (confidence, fraction_of_sentence_where_keyword_sits)}."""
     norm = normalize(raw)
+    # "Can he hit a six?" is a question, not an event
+    if raw.strip().endswith("?") and re.match(r"(?:can|will|could|would|is|has|did|was|does)\b", norm):
+        return {}
+    # "that's not a six" -> drop only the negated word
+    norm = re.sub(r"\b(?:not|never) (?:a |quite a )?(?:six|four)\b", " ", norm)
     if not norm:
         return {}
     best = {}
@@ -148,7 +154,7 @@ def _analyse(raw: str):
                 best[label] = (score, m.start() / max(len(norm), 1))
     for label, rx in NEGATIONS.items():
         if label in best and rx.search(norm):
-            if label == "Wicket" and best[label][0] >= 0.88:
+            if label == "Wicket" and best[label][0] >= 0.88 and not re.search(r"\bnot out\b", norm):
                 best[label] = (best[label][0] - 0.1, best[label][1])
             else:
                 best.pop(label, None)

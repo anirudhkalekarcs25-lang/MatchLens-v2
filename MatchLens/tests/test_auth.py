@@ -13,7 +13,7 @@ def test_signup_login_and_lockout(tmp_path, monkeypatch):
     assert auth.log_in("RAVI", PW) == (True, "ravi")
     for _ in range(5):
         assert not auth.log_in("ravi", "nope", now=1000)[0]
-    assert "Too many" in auth.log_in("ravi", PW, now=1001)[1]
+    assert auth.log_in("ravi", PW, now=1001) == (False, auth.BAD_LOGIN)
     assert auth.log_in("ravi", PW, now=1000 + auth.LOCK_SECONDS + 1)[0]
 
 
