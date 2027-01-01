@@ -1,0 +1,10 @@
+streamlit>=1.36
+numpy
+pandas
+SpeechRecognition
+imageio-ffmpeg
+opencv-python-headless
+rapidocr
+onnxruntime
+yt-dlp[default]
+fpdf2
